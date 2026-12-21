@@ -144,6 +144,15 @@ export function sumKopecks(lines: readonly OrderLine[]): number {
   return pricedLines(lines).reduce((total, line) => total + (line.lineTotalKopecks ?? 0), 0)
 }
 
+/** Количество по единицам измерения: штуки и метры не складываются между собой. */
+export function quantityByUnit(lines: readonly OrderLine[]): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const { unit, quantity } of lines) {
+    totals.set(unit, (totals.get(unit) ?? 0) + quantity)
+  }
+  return totals
+}
+
 /**
  * Разбирает order.json и сверяет контрольные поля: количество строк,
  * число подобранных и итог в копейках.

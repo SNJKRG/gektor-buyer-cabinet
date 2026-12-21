@@ -9,6 +9,24 @@ interface OrderHeaderProps {
   readonly onScenarioChange: (id: ScenarioId) => void
 }
 
+/** Контуры иконок реквизитов в сетке 16×16. */
+const PAYER_ICONS = {
+  name: 'M3 13.5v-11h7v11M10 6.5h3v7M1.5 13.5h13M5.5 5.5h2M5.5 8h2M5.5 10.5h2',
+  inn: 'M1.5 3.5h13v9h-13zM4 6.5h3v3H4zM9.5 6.5H12M9.5 9.5H12',
+  kpp: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M6 8h4M6 11h4',
+  address: 'M8 14.5S3 10 3 6.5a5 5 0 0 1 10 0C13 10 8 14.5 8 14.5ZM8 8.25a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z',
+  email: 'M1.5 3.5h13v9h-13zM1.5 4.5 8 9l6.5-4.5',
+} as const
+
+/** Иконка реквизита, декоративная: смысл несёт подпись рядом. */
+function PayerIcon({ name }: { readonly name: keyof typeof PAYER_ICONS }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="payer-panel__icon">
+      <path d={PAYER_ICONS[name]} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 /** Шапка заявки: номер, плательщик с раскрываемыми реквизитами и демо-переключатель. */
 export function OrderHeader({ orderNumber, payer, scenario, onScenarioChange }: OrderHeaderProps) {
   const [isPayerOpen, setPayerOpen] = useState(false)
@@ -39,23 +57,38 @@ export function OrderHeader({ orderNumber, payer, scenario, onScenarioChange }: 
         <div id={payerPanelId} className="payer-panel" hidden={!isPayerOpen}>
           <dl>
             <div>
-              <dt>Плательщик</dt>
+              <dt>
+                <PayerIcon name="name" />
+                Плательщик
+              </dt>
               <dd>{payer.name}</dd>
             </div>
             <div>
-              <dt>ИНН</dt>
+              <dt>
+                <PayerIcon name="inn" />
+                ИНН
+              </dt>
               <dd className="num">{payer.inn}</dd>
             </div>
             <div>
-              <dt>КПП</dt>
+              <dt>
+                <PayerIcon name="kpp" />
+                КПП
+              </dt>
               <dd className="num">{payer.kpp}</dd>
             </div>
             <div>
-              <dt>Адрес</dt>
+              <dt>
+                <PayerIcon name="address" />
+                Адрес
+              </dt>
               <dd>{payer.address}</dd>
             </div>
             <div>
-              <dt>Эл. почта</dt>
+              <dt>
+                <PayerIcon name="email" />
+                Эл. почта
+              </dt>
               <dd>
                 <a href={`mailto:${payer.email}`}>{payer.email}</a>
               </dd>

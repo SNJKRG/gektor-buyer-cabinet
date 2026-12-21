@@ -101,18 +101,20 @@ function InvoicePanel({ snapshot, invoiceUrl }: { readonly snapshot: Snapshot; r
           <p className="invoice__note">
             {outside.length > 0 ? outsideInvoiceNote(snapshot, outside) : invoice.document.note}
           </p>
-          <div className="invoice__actions">
-            <a className="button-primary" href={invoiceUrl} download={invoiceDownloadName(invoice.document.number)}>
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="button-primary__icon">
-                <path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" strokeWidth="1.6" />
-              </svg>
-              Скачать счёт · PDF
-            </a>
-            <a className="text-link" href={invoiceUrl} target="_blank" rel="noopener">
-              Открыть PDF<span className="visually-hidden"> в новой вкладке</span>
-            </a>
+          <div className="invoice__document">
+            <div className="invoice__actions">
+              <a className="button-primary" href={invoiceUrl} download={invoiceDownloadName(invoice.document.number)}>
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="button-primary__icon">
+                  <path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                </svg>
+                Скачать счёт · PDF
+              </a>
+              <a className="text-link" href={invoiceUrl} target="_blank" rel="noopener">
+                Открыть PDF<span className="visually-hidden"> в новой вкладке</span>
+              </a>
+            </div>
+            <p className="invoice__legal">Учебный документ. Не для оплаты.</p>
           </div>
-          <p className="invoice__legal">Учебный документ. Не для оплаты.</p>
         </>
       )}
       {invoice.kind === 'none' && amount && (
@@ -135,13 +137,13 @@ export function OrderSummary({ snapshot, invoiceUrl, invoiceRef, onShowLines, an
         <p className="summary__text" aria-live="polite">
           {status.text}
         </p>
-        {link && (
-          <button type="button" className="text-link summary__link" onClick={() => onShowLines(link.filter)}>
-            {link.label}
-          </button>
-        )}
-        {snapshot.buyerActionRequired && (
-          <>
+        <div className="summary__actions">
+          {link && (
+            <button type="button" className="text-link summary__link" onClick={() => onShowLines(link.filter)}>
+              {link.label}
+            </button>
+          )}
+          {snapshot.buyerActionRequired && (
             <div className="review-answer" role="group" aria-label="Ваш ответ по предложению">
               {ANSWER_BUTTONS.map(({ id, label }) => (
                 <button
@@ -155,8 +157,10 @@ export function OrderSummary({ snapshot, invoiceUrl, invoiceRef, onShowLines, an
                 </button>
               ))}
             </div>
-            <p className="review-answer__note">Демо: ответ никуда не отправляется и сбрасывается при смене сценария.</p>
-          </>
+          )}
+        </div>
+        {snapshot.buyerActionRequired && (
+          <p className="review-answer__note">Демо: ответ никуда не отправляется и сбрасывается при смене сценария.</p>
         )}
       </div>
       <aside className="invoice" ref={invoiceRef} aria-label="Сумма и счёт">

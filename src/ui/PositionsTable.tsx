@@ -1,11 +1,16 @@
-import { useId, useState, type Ref } from 'react'
+import { useState, type Ref } from 'react'
 import { sumKopecks, type LineStatus, type OrderLine } from '../domain/order'
 import { linesOutsideInvoice, type Snapshot } from '../domain/scenarios'
 import { groupByShippingTerm } from '../domain/shipping'
+import { sortLines, type LineSort } from '../domain/sorting'
 import { amountCopy, LINE_STATUS_LABELS, visibleLines, type LineFilter } from './copy'
 import { CopyForExcel } from './CopyForExcel'
 import { formatQuantity, formatRub, formatShippingTerm, splitNameParams } from './format'
+import { OverallRow } from './OverallRow'
 import { ShippingSummary } from './ShippingSummary'
+import { ShippingTermHint } from './ShippingTermHint'
+import { SortableHeader } from './SortableHeader'
+import { SortSelect } from './SortSelect'
 
 interface PositionsTableProps {
   readonly snapshot: Snapshot
@@ -109,7 +114,6 @@ function LineRow({ line, hasOffers, isOutsideInvoice }: { readonly line: OrderLi
               <>
                 <span className="m-only">Отгрузка через </span>
                 {formatShippingTerm(line.shippingEta)}
-                <span className="m-only"> после оплаты</span>
               </>
             )}
           </td>
@@ -136,7 +140,9 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
   const { lines } = snapshot
   const hasOffers = lines.some((line) => line.supplierName !== null)
   const isInvoiced = snapshot.invoice.kind === 'issued'
-  const visible = visibleLines(lines, filter)
+  const [chosenSort, setSort] = useState<LineSort | null>(null)
+  const sort = hasOffers || chosenSort?.key === 'quantity' ? chosenSort : null
+  const visible = sortLines(visibleLines(lines, filter), sort)
   const filters = FILTER_ORDER.map((status) => ({
     status,
     count: lines.filter((line) => line.status === status).length,
@@ -145,8 +151,7 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
   const excluded = linesOutsideInvoice(snapshot)
   const groups = groupByShippingTerm(lines)
   const hasTerms = groups.some((group) => group.term !== null)
-  const [isShippingOpen, setShippingOpen] = useState(false)
-  const shippingPanelId = useId()
+  const selectedTerm = typeof filter === 'object' ? filter.term : undefined
   const visibleKopecks = sumKopecks(visible)
 
   return (
@@ -155,20 +160,7 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
         <h2 id="positions-heading" ref={headingRef} tabIndex={-1} className="positions__title">
           Позиции заявки
         </h2>
-        {hasTerms && (
-          <button
-            type="button"
-            className="disclosure"
-            aria-expanded={isShippingOpen}
-            aria-controls={shippingPanelId}
-            onClick={() => setShippingOpen((open) => !open)}
-          >
-            Сроки отгрузки
-            <svg aria-hidden="true" viewBox="0 0 12 12" className="chevron">
-              <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            </svg>
-          </button>
-        )}
+        {visible.length > 0 && <CopyForExcel key={`${snapshot.id}:${filterKey(filter)}:${sort?.key}:${sort?.direction}`} lines={visible} />}
         {filters.length > 0 && (
           <div className="filters" role="group" aria-label="Показать позиции">
             <button type="button" className="chip" aria-pressed={filter === 'all'} onClick={() => onFilterChange('all')}>
@@ -191,14 +183,14 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
 
       {hasTerms && (
         <ShippingSummary
-          id={shippingPanelId}
-          hidden={!isShippingOpen}
           groups={groups}
           isInvoiced={isInvoiced}
-          selectedTerm={typeof filter === 'object' ? filter.term : undefined}
-          onSelect={(term) => onFilterChange({ term })}
+          selectedTerm={selectedTerm}
+          onToggle={(term) => onFilterChange(term === selectedTerm ? 'all' : { term })}
         />
       )}
+
+      <SortSelect sort={sort} onSort={setSort} hasOffers={hasOffers} />
 
       <div className="filter-note" aria-live="polite">
         {filter !== 'all' && (
@@ -235,20 +227,19 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
                 Предлагаем
               </th>
             )}
-            <th role="columnheader" scope="col" className="c-qty">
-              Кол-во
-            </th>
+            <SortableHeader sortKey="quantity" label="Кол-во" className="c-qty" sort={sort} onSort={setSort} />
             {hasOffers && (
               <>
-                <th role="columnheader" scope="col" className="c-price">
-                  Цена за ед.
-                </th>
-                <th role="columnheader" scope="col" className="c-sum">
-                  Сумма
-                </th>
-                <th role="columnheader" scope="col" className="c-ship">
-                  Отгрузка после оплаты
-                </th>
+                <SortableHeader sortKey="unitPrice" label="Цена за ед." className="c-price" sort={sort} onSort={setSort} />
+                <SortableHeader sortKey="lineTotal" label="Сумма" className="c-sum" sort={sort} onSort={setSort} />
+                <SortableHeader
+                  sortKey="shipping"
+                  label="Отгрузка"
+                  className="c-ship"
+                  sort={sort}
+                  onSort={setSort}
+                  wrap={(button) => <ShippingTermHint>{button}</ShippingTermHint>}
+                />
               </>
             )}
           </tr>
@@ -258,8 +249,9 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
             <LineRow key={line.id} line={line} hasOffers={hasOffers} isOutsideInvoice={excluded.includes(line)} />
           ))}
         </tbody>
-        {amount && (
-          <tfoot role="rowgroup">
+        <tfoot role="rowgroup">
+          <OverallRow lines={lines} hasOffers={hasOffers} />
+          {amount && (
             <tr role="row" className="total">
               <td role="cell" colSpan={5} className="total__label">
                 <span className="total__title">
@@ -276,11 +268,9 @@ export function PositionsTable({ snapshot, filter, onFilterChange, headingRef, j
               </td>
               <td role="cell" className="c-ship total__spacer" aria-hidden="true" />
             </tr>
-          </tfoot>
-        )}
+          )}
+        </tfoot>
       </table>
-
-      {visible.length > 0 && <CopyForExcel key={`${snapshot.id}:${filterKey(filter)}`} lines={visible} />}
     </section>
   )
 }

@@ -41,7 +41,7 @@ export function plural(count: number, forms: readonly [one: string, few: string,
  */
 export function formatShippingTerm(eta: string): string {
   const term = eta.endsWith(SHIPPING_CONDITION) ? eta.slice(0, -SHIPPING_CONDITION.length) : eta
-  return term.replace(/(\d)-(\d)/g, `$1–${WORD_JOINER}$2`).replace(/ (\S+)$/, `${NBSP}$1`).replace(/(\d) /g, `$1${NBSP}`)
+  return term.replace(/(\d)[-–](\d)/g, `$1–${WORD_JOINER}$2`).replace(/ (\S+)$/, `${NBSP}$1`).replace(/(\d) /g, `$1${NBSP}`)
 }
 
 /** Фрагмент названия; isParam — размер, угол, длина или класс жёсткости. */

@@ -34,6 +34,24 @@ export function groupByShippingTerm(lines: readonly OrderLine[]): ShippingGroup[
   return [...byTerm].map(([term, group]) => ({ term, lines: group, pricedKopecks: sumKopecks(group) }))
 }
 
+/**
+ * Верхняя граница срока: «2-3 рабочих дня после оплаты» → 3; null, если срок неизвестен или без числа.
+ * Рассчитано на сроки в одних единицах: недели с днями не сравнивает.
+ */
+export function shippingTermLimit(eta: string | null): number | null {
+  const numbers = eta?.match(/\d+/g)
+  return numbers ? Math.max(...numbers.map(Number)) : null
+}
+
+/** Самый долгий известный срок («5–7 рабочих дней» дольше «2–3»); null, если сроков нет. */
+export function longestShippingTerm(lines: readonly OrderLine[]): string | null {
+  return groupByShippingTerm(lines).reduce<string | null>(
+    (longest, { term }) =>
+      term !== null && (longest === null || (shippingTermLimit(term) ?? 0) > (shippingTermLimit(longest) ?? 0)) ? term : longest,
+    null,
+  )
+}
+
 /** Строки с указанным сроком в исходном порядке. */
 export function linesWithShippingTerm(lines: readonly OrderLine[], term: string | null): OrderLine[] {
   return lines.filter((line) => normalizeShippingTerm(line.shippingEta) === term)

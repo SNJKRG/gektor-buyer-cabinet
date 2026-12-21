@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import rawOrder from '../data/order.json'
 import { buildLinesTsv, TSV_HEADER } from '../ui/tsv'
-import { parseOrder, type OrderLine } from './order'
+import { parseOrder, quantityByUnit, sumKopecks, type OrderLine } from './order'
 import { buildSnapshot } from './scenarios'
-import { formatLineNumbers, groupByShippingTerm, linesWithShippingTerm, normalizeShippingTerm } from './shipping'
+import { formatLineNumbers, groupByShippingTerm, linesWithShippingTerm, longestShippingTerm, normalizeShippingTerm } from './shipping'
 
 const order = parseOrder(rawOrder)
 
@@ -41,6 +41,29 @@ describe('сроки отгрузки', () => {
     expect(formatLineNumbers([8, 9])).toBe('№8 и №9')
     expect(formatLineNumbers([10])).toBe('№10')
     expect(formatLineNumbers([1, 2, 3, 5, 8])).toBe('№1–3, №5 и №8')
+  })
+})
+
+describe('итог по всем позициям', () => {
+  it('review: 106 шт., сумма с №10 и самый долгий срок', () => {
+    const { lines } = buildSnapshot(order, 'review')
+    expect([...quantityByUnit(lines)]).toEqual([['шт.', 106]])
+    expect(sumKopecks(lines)).toBe(order.totalKopecks + 656_000)
+    expect(longestShippingTerm(lines)).toBe('5–7 рабочих дней')
+  })
+
+  it('не складывает разные единицы и сравнивает сроки как числа', () => {
+    const [first, second] = order.items
+    const lines: OrderLine[] = [
+      { ...first!, quantity: 8, shippingEta: '10-12 рабочих дней после оплаты' },
+      { ...second!, quantity: 30, unit: 'м', shippingEta: '5-7 рабочих дней после оплаты' },
+    ]
+    expect([...quantityByUnit(lines)]).toEqual([['шт.', 8], ['м', 30]])
+    expect(longestShippingTerm(lines)).toBe('10–12 рабочих дней')
+  })
+
+  it('без сроков возвращает null', () => {
+    expect(longestShippingTerm(buildSnapshot(order, 'received').lines)).toBeNull()
   })
 })
 

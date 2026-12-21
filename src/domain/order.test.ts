@@ -5,6 +5,7 @@ import { amountCopy, statusCopy, visibleLines, type LineFilter } from '../ui/cop
 import { formatQuantity, formatRub, formatShippingTerm, plural, splitNameParams } from '../ui/format'
 import { OrderDataError, parseOrder, sumKopecks } from './order'
 import { buildSnapshot, linesOutsideInvoice, SCENARIOS, snapshotTotals } from './scenarios'
+import { nextSort, sortLines, type SortDirection, type SortKey } from './sorting'
 
 const NBSP = '\u00A0'
 
@@ -46,6 +47,26 @@ describe('исходная заявка', () => {
       expect(nullable(row.shippingEta!)).toBe(line.shippingEta)
       expect(row.status).toBe(line.status)
     })
+  })
+
+  it.each<[SortKey, SortDirection, number[]]>([
+    ['lineTotal', 'desc', [8, 2, 9, 1, 5, 3, 4, 6, 7, 10]],
+    ['lineTotal', 'asc', [7, 6, 4, 3, 5, 1, 9, 2, 8, 10]],
+    ['unitPrice', 'desc', [9, 8, 1, 5, 2, 4, 3, 6, 7, 10]],
+    ['quantity', 'desc', [2, 6, 3, 4, 8, 1, 7, 5, 10, 9]],
+    ['shipping', 'asc', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+    ['shipping', 'desc', [8, 9, 1, 2, 3, 4, 5, 6, 7, 10]],
+  ])('сортировка %s %s: строки без значения внизу, равные в порядке заявки', (key, direction, expected) => {
+    expect(sortLines(deepFreeze([...order.items]), { key, direction }).map((line) => line.id)).toEqual(expected)
+  })
+
+  it('нажатия на заголовок: убывание, возрастание, порядок заявки; другой столбец начинает заново', () => {
+    const first = nextSort(null, 'quantity')
+    const second = nextSort(first, 'quantity')
+    expect(first).toEqual({ key: 'quantity', direction: 'desc' })
+    expect(second).toEqual({ key: 'quantity', direction: 'asc' })
+    expect(nextSort(second, 'quantity')).toBeNull()
+    expect(nextSort(second, 'unitPrice')).toEqual({ key: 'unitPrice', direction: 'desc' })
   })
 
   it('итог 9 строк равен 13 178 600 копеек', () => {
