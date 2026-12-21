@@ -1,17 +1,17 @@
 import type { Ref } from 'react'
-import type { OrderLine } from '../domain/order'
-import { linesOutsideInvoice, STEPS, snapshotTotals, type ReviewAnswer, type Snapshot } from '../domain/scenarios'
-import { formatLineNumbers } from '../domain/shipping'
-import { amountCopy, invoiceDownloadName, statusCopy, type LineFilter } from './copy'
+import { STEPS, type ReviewAnswer, type Snapshot } from '../domain/scenarios'
+import { amountCopy, invoiceDownloadName, invoiceNote, paidDocumentNote, statusCopy, type LineFilter } from './copy'
 import { formatRub } from './format'
 
 interface OrderSummaryProps {
   readonly snapshot: Snapshot
   readonly invoiceUrl: string
   readonly invoiceRef: Ref<HTMLElement>
+  readonly statusRef: Ref<HTMLHeadingElement>
   readonly onShowLines: (filter: LineFilter) => void
   readonly answer: ReviewAnswer | null
-  readonly onAnswer: (answer: ReviewAnswer) => void
+  /** null отменяет ответ. */
+  readonly onAnswer: (answer: ReviewAnswer | null) => void
 }
 
 const ANSWER_BUTTONS: readonly { readonly id: ReviewAnswer; readonly label: string }[] = [
@@ -21,15 +21,17 @@ const ANSWER_BUTTONS: readonly { readonly id: ReviewAnswer; readonly label: stri
 
 const PAYMENT_LABELS = { unpaid: 'Не оплачен', paid: 'Оплачен' } as const
 
-function StepTrack({ snapshot, isAnswered }: { readonly snapshot: Snapshot; readonly isAnswered: boolean }) {
-  const currentIndex = STEPS.findIndex((step) => step.id === snapshot.step)
-  const { pricedCount, totalCount } = snapshotTotals(snapshot)
-  const currentDetail: Record<Snapshot['step'], string> = {
-    received: 'Ждёт подбора',
-    matching: `${pricedCount} из ${totalCount}`,
-    review: isAnswered ? 'Ответ получен' : 'Нужна ваша проверка',
-    payment: '',
-  }
+function DoneIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="summary__done">
+      <circle cx="10" cy="10" r="9" fill="currentColor" />
+      <path d="m6 10.3 2.7 2.7L14 7.5" fill="none" stroke="#fff" strokeWidth="1.8" />
+    </svg>
+  )
+}
+
+function StepTrack({ current }: { readonly current: Snapshot['step'] }) {
+  const currentIndex = STEPS.findIndex((step) => step.id === current)
 
   return (
     <ol className="steps" aria-label="Этапы заявки">
@@ -44,12 +46,12 @@ function StepTrack({ snapshot, isAnswered }: { readonly snapshot: Snapshot; read
                 </svg>
               )}
             </span>
-            <span className="step__text">
-              <span className="step__title">{step.title}</span>
-              <span className="visually-hidden">
-                {state === 'done' ? ' — пройден' : state === 'current' ? ' — сейчас' : ' — впереди'}
-              </span>
-              {state === 'current' && <span className="step__detail">{currentDetail[step.id]}</span>}
+            <span className="step__title">{step.title}</span>
+            <span className="step__short" aria-hidden="true">
+              {step.shortTitle}
+            </span>
+            <span className="visually-hidden">
+              {state === 'done' ? ' — пройден' : state === 'current' ? ' — сейчас' : ' — впереди'}
             </span>
             <span className="step__line" aria-hidden="true" />
           </li>
@@ -59,22 +61,10 @@ function StepTrack({ snapshot, isAnswered }: { readonly snapshot: Snapshot; read
   )
 }
 
-/**
- * Пояснение к счёту, в который вошли не все позиции. Если у них уже есть цена, называет предварительный итог
- * вместе с ними; замену счёта не обещает.
- */
-function outsideInvoiceNote(snapshot: Snapshot, outside: readonly OrderLine[]): string {
-  const numbers = formatLineNumbers(outside.map((line) => line.id))
-  const lead = outside.length === 1 ? `Позиция ${numbers} в счёт не входит.` : `${numbers} в счёт не входят.`
-  if (outside.some((line) => line.lineTotalKopecks === null)) return `${lead} После подбора сумма заявки может измениться.`
-  const together = outside.length === 1 ? 'Вместе с ней' : 'Вместе с ними'
-  return `${lead} ${together} предварительно ${formatRub(snapshotTotals(snapshot).totalKopecks)}.`
-}
-
 function InvoicePanel({ snapshot, invoiceUrl }: { readonly snapshot: Snapshot; readonly invoiceUrl: string }) {
   const amount = amountCopy(snapshot)
   const { invoice } = snapshot
-  const outside = linesOutsideInvoice(snapshot)
+  const paidNote = paidDocumentNote(snapshot)
 
   return (
     <>
@@ -83,24 +73,20 @@ function InvoicePanel({ snapshot, invoiceUrl }: { readonly snapshot: Snapshot; r
           {invoice.kind === 'issued' && `Счёт №${invoice.document.number}`}
           {invoice.kind === 'none' && 'Счёт ещё не выставлен'}
         </h2>
-        {invoice.kind === 'issued' && <span className="pay-status">{PAYMENT_LABELS[invoice.paymentStatus]}</span>}
+        {invoice.kind === 'issued' && <span className={`pay-status pay-status--${invoice.paymentStatus}`}>{PAYMENT_LABELS[invoice.paymentStatus]}</span>}
       </div>
 
-      {amount ? (
+      {amount && (
         <p className="invoice__amount">
           {amount.isPreliminary && <span className="invoice__prefix">Предварительно </span>}
           <span className="invoice__sum num">{formatRub(amount.kopecks)}</span>{' '}
           <span className="invoice__caption">{amount.caption}</span>
         </p>
-      ) : (
-        <p className="invoice__note">Сумма и счёт появятся после подбора товаров.</p>
       )}
+      <p className="invoice__note">{invoiceNote(snapshot)}</p>
 
       {invoice.kind === 'issued' && (
         <>
-          <p className="invoice__note">
-            {outside.length > 0 ? outsideInvoiceNote(snapshot, outside) : invoice.document.note}
-          </p>
           <div className="invoice__document">
             <div className="invoice__actions">
               <a className="button-primary" href={invoiceUrl} download={invoiceDownloadName(invoice.document.number)}>
@@ -110,57 +96,57 @@ function InvoicePanel({ snapshot, invoiceUrl }: { readonly snapshot: Snapshot; r
                 Скачать счёт · PDF
               </a>
               <a className="text-link" href={invoiceUrl} target="_blank" rel="noopener">
-                Открыть PDF<span className="visually-hidden"> в новой вкладке</span>
+                Открыть<span className="visually-hidden"> PDF в новой вкладке</span>
               </a>
             </div>
             <p className="invoice__legal">Учебный документ. Не для оплаты.</p>
           </div>
+          {paidNote && <p className="invoice__paid-note">{paidNote}</p>}
         </>
-      )}
-      {invoice.kind === 'none' && amount && (
-        <p className="invoice__note">Сумма вырастет по мере подбора. Счёт выставим, когда цены будут готовы.</p>
       )}
     </>
   )
 }
 
 /** Верхняя сводка: что происходит с заявкой и что с деньгами и документом. */
-export function OrderSummary({ snapshot, invoiceUrl, invoiceRef, onShowLines, answer, onAnswer }: OrderSummaryProps) {
-  const status = statusCopy(snapshot, answer)
-  const { link } = status
+export function OrderSummary({ snapshot, invoiceUrl, invoiceRef, statusRef, onShowLines, answer, onAnswer }: OrderSummaryProps) {
+  const { title, text, action, link } = statusCopy(snapshot)
 
   return (
     <section className="summary wrap" aria-label="Состояние заявки">
-      <StepTrack snapshot={snapshot} isAnswered={answer !== null} />
+      <StepTrack current={snapshot.step} />
       <div className="summary__status">
-        <h2 className="summary__title">{status.title}</h2>
+        <h2 className="summary__title" ref={statusRef} tabIndex={-1}>
+          {answer === 'fits' && <DoneIcon />}
+          {title}
+        </h2>
         <p className="summary__text" aria-live="polite">
-          {status.text}
+          {text}
         </p>
-        <div className="summary__actions">
+        {action && <p className="summary__action">{action}</p>}
+        {snapshot.buyerActionRequired && (
+          <div className="review-answer" role="group" aria-label="Ваш ответ по предложению">
+            {ANSWER_BUTTONS.map(({ id, label }) => (
+              <button key={id} type="button" className="button-secondary" onClick={() => onAnswer(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="summary__links">
           {link && (
-            <button type="button" className="text-link summary__link" onClick={() => onShowLines(link.filter)}>
+            <button type="button" className="text-link" onClick={() => onShowLines(link.filter)}>
               {link.label}
             </button>
           )}
-          {snapshot.buyerActionRequired && (
-            <div className="review-answer" role="group" aria-label="Ваш ответ по предложению">
-              {ANSWER_BUTTONS.map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="button-secondary"
-                  aria-pressed={answer === id}
-                  onClick={() => onAnswer(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          {answer !== null && (
+            <button type="button" className="text-link" onClick={() => onAnswer(null)}>
+              Изменить ответ
+            </button>
           )}
         </div>
-        {snapshot.buyerActionRequired && (
-          <p className="review-answer__note">Демо: ответ никуда не отправляется и сбрасывается при смене сценария.</p>
+        {(answer !== null || snapshot.buyerActionRequired) && (
+          <p className="demo-note">Демо: вариант вымышленный, ответ никуда не отправляется.</p>
         )}
       </div>
       <aside className="invoice" ref={invoiceRef} aria-label="Сумма и счёт">

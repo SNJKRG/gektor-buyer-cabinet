@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import type { OrderLine } from '../domain/order'
-import { POSITION_FORMS } from './copy'
-import { plural } from './format'
+import { copiedLabel } from './copy'
 import { buildLinesTsv } from './tsv'
 
 const COPIED_LABEL_MS = 2500
@@ -23,7 +22,8 @@ function ExcelIcon() {
 export function CopyForExcel({ lines }: { readonly lines: readonly OrderLine[] }) {
   const [state, setState] = useState<CopyState>({ kind: 'idle' })
   const fallbackId = useId()
-  const count = `${lines.length} ${plural(lines.length, POSITION_FORMS)}`
+  const copied = copiedLabel(lines.length)
+  const [copiedVerb, ...copiedRest] = copied.split(' ')
 
   useEffect(() => {
     if (state.kind !== 'copied') return
@@ -44,7 +44,7 @@ export function CopyForExcel({ lines }: { readonly lines: readonly OrderLine[] }
 
   return (
     <div className="copy-tsv">
-      <button type="button" className="button-secondary copy-tsv__button" data-state={state.kind} onClick={copy}>
+      <button type="button" className="button-secondary copy-tsv__button" data-state={state.kind} title="Строки списка в текущем порядке, с заголовком" onClick={copy}>
         {state.kind === 'copied' ? (
           <svg aria-hidden="true" viewBox="0 0 16 16" className="button-secondary__icon">
             <path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -53,16 +53,18 @@ export function CopyForExcel({ lines }: { readonly lines: readonly OrderLine[] }
           <ExcelIcon />
         )}
         {state.kind === 'copied' ? (
-          'Скопировано'
+          <span>
+            {copiedVerb}
+            <span className="copy-tsv__long"> {copiedRest.join(' ')}</span>
+          </span>
         ) : (
           <span>
-            Копировать<span className="copy-tsv__long"> для Excel</span>
+            Копировать<span className="copy-tsv__long"> для Excel</span> ({lines.length})
           </span>
         )}
       </button>
-      <span className="copy-tsv__hint">{count}, с заголовком</span>
       <span role="status" className="visually-hidden">
-        {state.kind === 'copied' && `Скопировано в буфер: ${count}. Вставьте в таблицу.`}
+        {state.kind === 'copied' && `${copied}. Вставьте в таблицу.`}
         {state.kind === 'failed' && 'Браузер не дал скопировать автоматически. Текст для ручного копирования ниже.'}
       </span>
       {state.kind === 'failed' && (

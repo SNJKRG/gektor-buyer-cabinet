@@ -18,6 +18,14 @@ const PAYER_ICONS = {
   email: 'M1.5 3.5h13v9h-13zM1.5 4.5 8 9l6.5-4.5',
 } as const
 
+const PAYER_FIELDS = [
+  { key: 'name', label: 'Плательщик' },
+  { key: 'inn', label: 'ИНН' },
+  { key: 'kpp', label: 'КПП' },
+  { key: 'address', label: 'Адрес' },
+  { key: 'email', label: 'Эл. почта' },
+] as const
+
 /** Иконка реквизита, декоративная: смысл несёт подпись рядом. */
 function PayerIcon({ name }: { readonly name: keyof typeof PAYER_ICONS }) {
   return (
@@ -54,72 +62,47 @@ export function OrderHeader({ orderNumber, payer, scenario, onScenarioChange }: 
             </svg>
           </button>
         </div>
-        <div id={payerPanelId} className="payer-panel" hidden={!isPayerOpen}>
-          <dl>
-            <div>
-              <dt>
-                <PayerIcon name="name" />
-                Плательщик
-              </dt>
-              <dd>{payer.name}</dd>
+        <div id={payerPanelId} className="payer-panel" data-open={isPayerOpen}>
+          <div className="payer-panel__clip">
+            <div className="payer-panel__body">
+              <dl>
+                {PAYER_FIELDS.map(({ key, label }) => (
+                  <div key={key}>
+                    <dt>
+                      <PayerIcon name={key} />
+                      {label}
+                    </dt>
+                    <dd className="num">
+                      {key === 'email' ? <a href={`mailto:${payer.email}`}>{payer.email}</a> : payer[key]}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="payer-panel__note">{payer.note}</p>
             </div>
-            <div>
-              <dt>
-                <PayerIcon name="inn" />
-                ИНН
-              </dt>
-              <dd className="num">{payer.inn}</dd>
-            </div>
-            <div>
-              <dt>
-                <PayerIcon name="kpp" />
-                КПП
-              </dt>
-              <dd className="num">{payer.kpp}</dd>
-            </div>
-            <div>
-              <dt>
-                <PayerIcon name="address" />
-                Адрес
-              </dt>
-              <dd>{payer.address}</dd>
-            </div>
-            <div>
-              <dt>
-                <PayerIcon name="email" />
-                Эл. почта
-              </dt>
-              <dd>
-                <a href={`mailto:${payer.email}`}>{payer.email}</a>
-              </dd>
-            </div>
-          </dl>
-          <p className="payer-panel__note">{payer.note}</p>
-        </div>
-        <label className="demo-switch">
-          <span className="demo-switch__label">
-            Демо<span className="demo-switch__long">-сценарий</span>
-          </span>
-          <select aria-label="Демо-сценарий" value={scenario} onChange={(event) => onScenarioChange(event.target.value as ScenarioId)}>
-            {SCENARIOS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-                {item.id === DEFAULT_SCENARIO ? ' · исходная' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {scenario !== DEFAULT_SCENARIO && (
-        <div className="wrap">
-          <div className="demo-banner" role="status">
-            <p>Демо-пример для проверки интерфейса. Исходная заявка не изменена.</p>
-            <button type="button" className="link-button" onClick={() => onScenarioChange(DEFAULT_SCENARIO)}>
-              Вернуть исходную заявку
-            </button>
           </div>
         </div>
-      )}
+        <div className="demo-switch">
+          <label className="demo-switch__field">
+            <span>
+              Демо<span className="demo-switch__long">-сценарий</span>
+            </span>
+            <select aria-label="Демо-сценарий" value={scenario} onChange={(event) => onScenarioChange(event.target.value as ScenarioId)}>
+              {SCENARIOS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                  {item.id === DEFAULT_SCENARIO ? ' · исходная' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {scenario !== DEFAULT_SCENARIO && (
+            <button type="button" className="text-link" title="Вернуть исходную заявку" onClick={() => onScenarioChange(DEFAULT_SCENARIO)}>
+              Сбросить
+            </button>
+          )}
+        </div>
+      </div>
     </header>
   )
 }

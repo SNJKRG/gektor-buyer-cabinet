@@ -1,5 +1,5 @@
-/** Статус строки: подобрана, ещё в подборе или предложена и ждёт проверки покупателем. */
-export type LineStatus = 'matched' | 'pending' | 'proposed'
+/** Статус строки: подобрана, ещё в подборе, предложена и ждёт ответа покупателя, согласована покупателем. */
+export type LineStatus = 'matched' | 'pending' | 'proposed' | 'agreed'
 
 export type PaymentStatus = 'unpaid' | 'paid'
 
@@ -16,6 +16,8 @@ export interface OrderLine {
   readonly status: LineStatus
   /** true у строк, придуманных только для демо-сценария. */
   readonly isFictional: boolean
+  /** true, если прежний вариант отклонён покупателем и строка вернулась в подбор. */
+  readonly isReplacement: boolean
 }
 
 export interface Payer {
@@ -45,7 +47,7 @@ export interface Order {
   readonly items: readonly OrderLine[]
 }
 
-const LINE_STATUSES: readonly string[] = ['matched', 'pending', 'proposed']
+const LINE_STATUSES: readonly string[] = ['matched', 'pending', 'proposed', 'agreed']
 const PAYMENT_STATUSES: readonly string[] = ['unpaid', 'paid']
 
 /** Ошибка исходных данных заявки: сообщение содержит поле и строку. */
@@ -107,6 +109,7 @@ function parseLine(value: unknown, index: number): OrderLine {
     shippingEta: readNullableString(raw, 'shippingEta', path),
     status: readEnum<LineStatus>(raw, 'status', LINE_STATUSES, path),
     isFictional: raw.isFictional === true,
+    isReplacement: false,
   }
   assertLineConsistent(line)
   return line

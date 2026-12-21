@@ -2,7 +2,6 @@ import type { ShippingGroup } from '../domain/shipping'
 import { formatLineNumbers } from '../domain/shipping'
 import { POSITION_FORMS } from './copy'
 import { formatRub, formatShippingTerm, plural } from './format'
-import { ShippingTermHint } from './ShippingTermHint'
 
 interface ShippingSummaryProps {
   readonly groups: readonly ShippingGroup[]
@@ -31,6 +30,22 @@ function TermIcon({ isKnown }: { readonly isKnown: boolean }) {
   )
 }
 
+/** Воронка: карточка отфильтрует список. Крестик: повторное нажатие снимет фильтр. */
+function FilterMark({ isActive }: { readonly isActive: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="ship-group__mark">
+      <path
+        d={isActive ? 'm4 4 8 8M12 4l-8 8' : 'M2.5 3.5h11L9.5 8.25v4.25l-3-1.5V8.25z'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={isActive ? 1.8 : 1.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function groupSum(group: ShippingGroup, isInvoiced: boolean) {
   if (group.pricedKopecks > 0) return <span className="num">{formatRub(group.pricedKopecks)}</span>
   return <span className="ship-group__none">{isInvoiced ? 'В счёт не входит' : 'Цены пока нет'}</span>
@@ -41,17 +56,19 @@ export function ShippingSummary({ groups, isInvoiced, selectedTerm, onToggle }: 
   return (
     <div className="ship-summary">
       <h3 className="ship-summary__title">
-        <ShippingTermHint />
+        Сроки отгрузки после оплаты <span className="ship-summary__note">Время доставки не входит</span>
       </h3>
-      <ul className="ship-groups" aria-label="Отгрузка по срокам">
+      <ul className="ship-groups">
         {groups.map((group) => {
           const count = group.lines.length
+          const isActive = selectedTerm === group.term
           return (
             <li key={group.term ?? 'unknown'}>
               <button
                 type="button"
                 className={`ship-group${group.term === null ? ' ship-group--unknown' : ''}`}
-                aria-pressed={selectedTerm === group.term}
+                aria-pressed={isActive}
+                title={isActive ? 'Снять фильтр' : 'Показать только эти позиции'}
                 onClick={() => onToggle(group.term)}
               >
                 <TermIcon isKnown={group.term !== null} />
@@ -62,6 +79,7 @@ export function ShippingSummary({ groups, isInvoiced, selectedTerm, onToggle }: 
                 <span className="ship-group__lines">
                   {count} {plural(count, POSITION_FORMS)}, {formatLineNumbers(group.lines.map((line) => line.id))}
                 </span>
+                <FilterMark isActive={isActive} />
               </button>
             </li>
           )

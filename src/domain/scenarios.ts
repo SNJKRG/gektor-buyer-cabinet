@@ -4,7 +4,10 @@ import { pricedLines, sumKopecks, type InvoiceDocument, type Order, type OrderLi
 export type ScenarioId = 'received' | 'matching' | 'partial' | 'paid' | 'review'
 
 /** Этап обработки заявки глазами покупателя. Не зависит от факта оплаты. */
-export type StepId = 'received' | 'matching' | 'review' | 'payment'
+export type StepId = 'received' | 'matching' | 'review' | 'shipping'
+
+/** Ответ покупателя на предложение в сценарии review. В прототипе никуда не отправляется. */
+export type ReviewAnswer = 'fits' | 'replace'
 
 export type InvoiceState =
   | { readonly kind: 'none' }
@@ -19,7 +22,8 @@ export type InvoiceState =
 
 export interface Snapshot {
   readonly id: ScenarioId
-  readonly step: StepId
+  /** Последний этап в демо только впереди: снимка заявки на подготовке к отгрузке нет. */
+  readonly step: Exclude<StepId, 'shipping'>
   readonly lines: readonly OrderLine[]
   readonly invoice: InvoiceState
   readonly buyerActionRequired: boolean
@@ -32,17 +36,15 @@ export const SCENARIOS: readonly { readonly id: ScenarioId; readonly title: stri
   { id: 'matching', title: 'Идёт подбор' },
   { id: 'partial', title: 'Часть предложения готова' },
   { id: 'paid', title: 'Счёт оплачен, подбор продолжается' },
-  { id: 'review', title: 'Предложение готово к проверке' },
+  { id: 'review', title: 'Предложение на согласовании' },
 ]
 
-/** Ответ покупателя на предложение в сценарии review. В прототипе никуда не отправляется. */
-export type ReviewAnswer = 'fits' | 'replace'
-
-export const STEPS: readonly { readonly id: StepId; readonly title: string }[] = [
-  { id: 'received', title: 'Заявка получена' },
-  { id: 'matching', title: 'Подбор товаров' },
-  { id: 'review', title: 'Проверка предложения' },
-  { id: 'payment', title: 'Оплата и отгрузка' },
+/** Этапы по порядку; shortTitle — подпись для узкого экрана, где четыре полных названия в ряд не помещаются. */
+export const STEPS: readonly { readonly id: StepId; readonly title: string; readonly shortTitle: string }[] = [
+  { id: 'received', title: 'Заявка получена', shortTitle: 'Получена' },
+  { id: 'matching', title: 'Подбор товаров', shortTitle: 'Подбор' },
+  { id: 'review', title: 'Согласование предложения', shortTitle: 'Согласование' },
+  { id: 'shipping', title: 'Подготовка к отгрузке', shortTitle: 'Отгрузка' },
 ]
 
 /** Сколько первых строк уже подобрано в сценарии «Идёт подбор». */
@@ -78,11 +80,20 @@ function withFictionalOffer(line: OrderLine): OrderLine {
   }
 }
 
+/** Строка с вымышленным предложением после ответа покупателя: отказ убирает товар, цену и срок целиком. */
+function withAnswer(line: OrderLine, answer: ReviewAnswer | null): OrderLine {
+  if (answer === 'replace') return { ...withoutOffer(line), isReplacement: true }
+  const offered = withFictionalOffer(line)
+  return answer === 'fits' ? { ...offered, status: 'agreed' } : offered
+}
+
 /**
  * Собирает снимок заявки для демо-сценария. Исходный заказ не изменяется:
  * каждая изменённая строка — новый объект.
+ *
+ * @param answer ответ покупателя; учитывается только в сценарии review
  */
-export function buildSnapshot(order: Order, id: ScenarioId): Snapshot {
+export function buildSnapshot(order: Order, id: ScenarioId, answer: ReviewAnswer | null = null): Snapshot {
   const issuedInvoice: InvoiceState = {
     kind: 'issued',
     document: order.invoice,
@@ -123,16 +134,14 @@ export function buildSnapshot(order: Order, id: ScenarioId): Snapshot {
         invoice: { ...issuedInvoice, paymentStatus: 'paid' },
         buyerActionRequired: false,
       }
-    case 'review': {
-      const lines = order.items.map((line) => (line.status === 'pending' ? withFictionalOffer(line) : line))
+    case 'review':
       return {
         id,
-        step: 'review',
-        lines,
+        step: answer === 'replace' ? 'matching' : 'review',
+        lines: order.items.map((line) => (line.status === 'pending' ? withAnswer(line, answer) : line)),
         invoice: issuedInvoice,
-        buyerActionRequired: true,
+        buyerActionRequired: answer === null,
       }
-    }
   }
 }
 

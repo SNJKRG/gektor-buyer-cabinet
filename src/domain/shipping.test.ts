@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import rawOrder from '../data/order.json'
+import { visibleLines } from '../ui/copy'
 import { buildLinesTsv, TSV_HEADER } from '../ui/tsv'
 import { parseOrder, quantityByUnit, sumKopecks, type OrderLine } from './order'
-import { buildSnapshot } from './scenarios'
+import { buildSnapshot, type ReviewAnswer } from './scenarios'
 import { formatLineNumbers, groupByShippingTerm, linesWithShippingTerm, longestShippingTerm, normalizeShippingTerm } from './shipping'
+import { sortLines } from './sorting'
 
 const order = parseOrder(rawOrder)
 
@@ -41,6 +43,18 @@ describe('сроки отгрузки', () => {
     expect(formatLineNumbers([8, 9])).toBe('№8 и №9')
     expect(formatLineNumbers([10])).toBe('№10')
     expect(formatLineNumbers([1, 2, 3, 5, 8])).toBe('№1–3, №5 и №8')
+  })
+})
+
+describe('сроки после ответа на предложение', () => {
+  const groupsAfter = (answer: ReviewAnswer | null) =>
+    groupByShippingTerm(buildSnapshot(order, 'review', answer).lines).map((g) => [g.term, g.lines.length, g.pricedKopecks])
+
+  it('согласованная №10 остаётся в группе 5–7 дней, отклонённая уходит в «срок уточняется»', () => {
+    const withOffer = [['2–3 рабочих дня', 7, 6_584_400], ['5–7 рабочих дней', 3, 7_250_200]]
+    expect(groupsAfter(null)).toEqual(withOffer)
+    expect(groupsAfter('fits')).toEqual(withOffer)
+    expect(groupsAfter('replace')).toEqual([['2–3 рабочих дня', 7, 6_584_400], ['5–7 рабочих дней', 2, 6_594_200], [null, 1, 0]])
   })
 })
 
@@ -97,8 +111,16 @@ describe('копирование для Excel', () => {
     expect(row?.[7]).toBe('800,40')
   })
 
-  it('вымышленное предложение по №10 в review попадает в выгрузку со статусом «На проверке»', () => {
-    const rows = parse(buildLinesTsv(buildSnapshot(order, 'review').lines))
-    expect(rows[10]?.slice(3)).toEqual(['DEMO-010', '4', 'шт.', '1640,00', '6560,00', '5–7 рабочих дней', 'На проверке'])
+  it('№10 в сценарии согласования: статус и цена следуют за ответом покупателя', () => {
+    const row10 = (answer: ReviewAnswer | null) => parse(buildLinesTsv(buildSnapshot(order, 'review', answer).lines))[10]?.slice(3)
+    const offer = ['DEMO-010', '4', 'шт.', '1640,00', '6560,00', '5–7 рабочих дней']
+    expect(row10(null)).toEqual([...offer, 'Ждёт ответа'])
+    expect(row10('fits')).toEqual([...offer, 'Согласовано'])
+    expect(row10('replace')).toEqual(['', '4', 'шт.', '', '', '', 'В подборе'])
+  })
+
+  it('совпадает с видимыми строками при фильтре и сортировке', () => {
+    const visible = sortLines(visibleLines(order.items, 'matched'), { key: 'lineTotal', direction: 'desc' })
+    expect(parse(buildLinesTsv(visible)).slice(1).map((row) => Number(row[0]))).toEqual(visible.map((line) => line.id))
   })
 })

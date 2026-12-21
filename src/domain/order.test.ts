@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import rawOrder from '../data/order.json'
-import { amountCopy, statusCopy, visibleLines, type LineFilter } from '../ui/copy'
+import { amountCopy, copiedLabel, invoiceNote, keepVisible, paidDocumentNote, statusCopy, visibleLines, type LineFilter } from '../ui/copy'
 import { formatQuantity, formatRub, formatShippingTerm, plural, splitNameParams } from '../ui/format'
 import { OrderDataError, parseOrder, sumKopecks } from './order'
-import { buildSnapshot, linesOutsideInvoice, SCENARIOS, snapshotTotals } from './scenarios'
+import { buildSnapshot, linesOutsideInvoice, SCENARIOS, snapshotTotals, STEPS } from './scenarios'
 import { nextSort, sortLines, type SortDirection, type SortKey } from './sorting'
 
 const NBSP = '\u00A0'
@@ -191,13 +191,94 @@ describe('регрессия по замечаниям проверки', () => 
     expect(amountCopy(received)).toBeNull()
     expect(received.lines.every((line) => line.unitPriceKopecks === null && line.lineTotalKopecks === null)).toBe(true)
   })
+})
 
-  it('на шаге проверки ответ покупателя снимает требование действия', () => {
+describe('этап обработки и оплата независимы', () => {
+  const order = deepFreeze(parseOrder(structuredClone(rawOrder)))
+
+  it('в шкале этапов нет оплаты', () => {
+    expect(STEPS.map((step) => step.title)).toEqual([
+      'Заявка получена',
+      'Подбор товаров',
+      'Согласование предложения',
+      'Подготовка к отгрузке',
+    ])
+    expect(STEPS.some((step) => /оплат/i.test(`${step.title} ${step.shortTitle}`))).toBe(false)
+  })
+
+  it('«Счёт оплачен» отличается от «Часть предложения готова» только статусом оплаты', () => {
+    const paid = buildSnapshot(order, 'paid')
+    const partial = buildSnapshot(order, 'partial')
+    expect({ ...paid, id: null, invoice: { ...paid.invoice, paymentStatus: null } }).toEqual({
+      ...partial,
+      id: null,
+      invoice: { ...partial.invoice, paymentStatus: null },
+    })
+  })
+
+  it('только у оплаченного счёта объяснено, что PDF не подтверждает оплату', () => {
+    expect(paidDocumentNote(buildSnapshot(order, 'paid'))).toMatch(/«не оплачено».*не подтверждает/)
+    for (const { id } of SCENARIOS.filter((scenario) => scenario.id !== 'paid')) {
+      expect(paidDocumentNote(buildSnapshot(order, id))).toBeNull()
+    }
+    expect(invoiceNote(buildSnapshot(order, 'paid'))).toBe(invoiceNote(buildSnapshot(order, 'partial')))
+  })
+})
+
+describe('согласование предложения', () => {
+  const order = deepFreeze(parseOrder(structuredClone(rawOrder)))
+  const line10 = (snapshot: ReturnType<typeof buildSnapshot>) => snapshot.lines.find((line) => line.id === 10)!
+  const invoiceForNine = { kind: 'issued', totalKopecks: 13_178_600, lineIds: [1, 2, 3, 4, 5, 6, 7, 8, 9], paymentStatus: 'unpaid' }
+
+  it('без ответа: №10 предложена за 6 560 ₽, нужен ответ покупателя', () => {
     const review = buildSnapshot(order, 'review')
-    expect(review.buyerActionRequired).toBe(true)
-    expect(statusCopy(review).text).toContain('ответьте')
-    expect(statusCopy(review, 'fits').text).toBe('Вы ответили, что вариант по позиции №10 подходит. Пока от вас ничего не требуется.')
-    expect(statusCopy(review, 'replace').text).toContain('замену по позиции №10')
+    expect(line10(review)).toMatchObject({ status: 'proposed', lineTotalKopecks: 656_000 })
+    expect(review).toMatchObject({ step: 'review', buyerActionRequired: true, invoice: invoiceForNine })
+    expect(statusCopy(review)).toMatchObject({ title: 'Проверьте позицию №10', action: null })
+    expect(invoiceNote(review)).toContain(`предварительно ${formatRub(13_834_600)}`)
+  })
+
+  it('«Подходит»: №10 согласована, итог 138 346 ₽ не подменяет счёт на 9 позиций', () => {
+    const agreed = buildSnapshot(order, 'review', 'fits')
+    expect(line10(agreed)).toMatchObject({ status: 'agreed', lineTotalKopecks: 656_000 })
+    expect(agreed.buyerActionRequired).toBe(false)
+    expect(snapshotTotals(agreed)).toEqual({ pricedCount: 10, totalCount: 10, totalKopecks: 13_834_600 })
+    expect(agreed.invoice).toMatchObject(invoiceForNine)
+    expect(amountCopy(agreed)).toMatchObject({ kopecks: 13_178_600, isPreliminary: false })
+
+    const status = statusCopy(agreed)
+    expect(status.text).toContain(formatRub(13_834_600))
+    expect(status.text).toContain('обновлённый счёт, в этом демо он не формируется')
+    expect(status.action).toBe('Сейчас от вас ничего не требуется.')
+    expect(status.link?.label).not.toMatch(/провер/i)
+  })
+
+  it('«Нужна замена»: заявка снова в подборе, отклонённой цены и срока нигде нет', () => {
+    const replaced = buildSnapshot(order, 'review', 'replace')
+    const partial = buildSnapshot(order, 'partial')
+    expect(line10(replaced)).toMatchObject({
+      status: 'pending', isReplacement: true, isFictional: false,
+      supplierName: null, supplierSku: null, unitPriceKopecks: null, lineTotalKopecks: null, shippingEta: null,
+    })
+    expect(replaced.step).toBe('matching')
+    expect(snapshotTotals(replaced)).toEqual({ pricedCount: 9, totalCount: 10, totalKopecks: 13_178_600 })
+    expect(replaced.invoice).toEqual(partial.invoice)
+    expect(statusCopy(replaced).title).toBe('Подобрали 9 из 10 позиций')
+    expect(statusCopy(replaced).text).toContain('замену по позиции №10')
+  })
+
+  it('ответ действует только в сценарии согласования', () => {
+    for (const { id } of SCENARIOS.filter((scenario) => scenario.id !== 'review')) {
+      expect(buildSnapshot(order, id, 'replace')).toEqual(buildSnapshot(order, id))
+    }
+  })
+
+  it('после ответа фильтр не остаётся на пустом списке', () => {
+    const { lines } = buildSnapshot(order, 'review', 'replace')
+    expect(keepVisible(lines, 'proposed')).toBe('all')
+    expect(keepVisible(lines, 'matched')).toBe('matched')
+    expect(keepVisible(lines, { term: '5–7 рабочих дней' })).toEqual({ term: '5–7 рабочих дней' })
+    expect(keepVisible(buildSnapshot(order, 'review', 'fits').lines, { term: null })).toBe('all')
   })
 })
 
@@ -217,11 +298,18 @@ describe('форматирование', () => {
     expect([1, 4, 9, 21].map((n) => plural(n, forms))).toEqual(['позицию', 'позиции', 'позиций', 'позицию'])
   })
 
+  it('согласует подпись о копировании и статус с числом', () => {
+    expect([1, 2, 5, 10].map(copiedLabel)).toEqual([
+      'Скопирована 1 позиция', 'Скопированы 2 позиции', 'Скопировано 5 позиций', 'Скопировано 10 позиций',
+    ])
+  })
+
   it('выделяет размеры, углы и длины в названиях', () => {
     const params = (name: string) => splitNameParams(name).filter((p) => p.isParam).map((p) => p.text)
     expect(params('Труба ПВХ Sinikon DN110×3,2 SN4, 3000 мм')).toEqual(['DN110×3,2', 'SN4', `3000${NBSP}мм`])
     expect(params('Труба НПВХ для наружной канализации SN4 Ду110, 3 м')).toEqual(['SN4', 'Ду110', `3${NBSP}м`])
     expect(params('Тройник DN160/110 45°')).toEqual(['DN160/110', '45°'])
+    expect(splitNameParams('Отвод DN110, 45°').map((p) => p.text).join('')).toBe(`Отвод DN110,${NBSP}45°`)
     expect(params('Муфта ПВХ соединительная для наружной канализации DN110')).toEqual(['DN110'])
   })
 })

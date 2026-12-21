@@ -1,8 +1,8 @@
 import type { OrderLine } from '../domain/order'
 import { normalizeShippingTerm } from '../domain/shipping'
 import { LINE_STATUS_LABELS } from './copy'
+import { KOPECKS_IN_RUBLE } from './format'
 
-const KOPECKS_IN_RUBLE = 100
 const FORMULA_START = /^[=+\-@\t\r]/u
 const CELL_BREAKS = /[\t\r\n]+/gu
 

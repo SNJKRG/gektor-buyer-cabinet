@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import rawOrder from './data/order.json'
 import { parseOrder, type Order } from './domain/order'
 import { buildSnapshot, DEFAULT_SCENARIO, type ReviewAnswer, type ScenarioId } from './domain/scenarios'
-import { amountCopy, invoiceDownloadName, type LineFilter } from './ui/copy'
+import { amountCopy, invoiceDownloadName, keepVisible, type LineFilter } from './ui/copy'
 import { formatRub } from './ui/format'
 import { OrderHeader } from './ui/OrderHeader'
 import { OrderSummary } from './ui/OrderSummary'
@@ -42,7 +42,8 @@ function OrderPage({ order }: { readonly order: Order }) {
   const [filter, setFilter] = useState<LineFilter>('all')
   const [jump, setJump] = useState(0)
   const [answer, setAnswer] = useState<ReviewAnswer | null>(null)
-  const snapshot = useMemo(() => buildSnapshot(order, scenario), [order, scenario])
+  const snapshot = buildSnapshot(order, scenario, answer)
+  const statusRef = useRef<HTMLHeadingElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const invoiceRef = useRef<HTMLElement>(null)
   const isInvoiceOnScreen = useIsOnScreen(invoiceRef)
@@ -60,6 +61,16 @@ function OrderPage({ order }: { readonly order: Order }) {
     changeFilter('all')
   }
 
+  /** Кнопки ответа после нажатия исчезают, поэтому фокус переходит на новый заголовок статуса. */
+  const changeAnswer = (next: ReviewAnswer | null) => {
+    const { lines } = buildSnapshot(order, scenario, next)
+    flushSync(() => {
+      setAnswer(next)
+      changeFilter(keepVisible(lines, filter))
+    })
+    statusRef.current?.focus({ preventScroll: true })
+  }
+
   const showLines = (next: LineFilter) => {
     flushSync(() => {
       setFilter(next)
@@ -69,8 +80,6 @@ function OrderPage({ order }: { readonly order: Order }) {
     headingRef.current?.scrollIntoView({ block: 'start' })
   }
 
-  const showDockedInvoice = snapshot.invoice.kind === 'issued' && !isInvoiceOnScreen
-
   return (
     <>
       <OrderHeader
@@ -79,16 +88,27 @@ function OrderPage({ order }: { readonly order: Order }) {
         scenario={scenario}
         onScenarioChange={changeScenario}
       />
-      <main className={showDockedInvoice ? 'has-dock' : undefined}>
+      <main className={snapshot.invoice.kind === 'issued' ? 'has-dock' : undefined}>
         <OrderSummary
-          snapshot={snapshot} invoiceUrl={invoiceUrl} invoiceRef={invoiceRef} onShowLines={showLines}
+          snapshot={snapshot}
+          invoiceUrl={invoiceUrl}
+          invoiceRef={invoiceRef}
+          statusRef={statusRef}
+          onShowLines={showLines}
           answer={answer}
-          onAnswer={setAnswer}
+          onAnswer={changeAnswer}
         />
-        <PositionsTable snapshot={snapshot} filter={filter} onFilterChange={changeFilter} headingRef={headingRef} jump={jump} />
+        <PositionsTable
+          key={scenario}
+          snapshot={snapshot}
+          filter={filter}
+          onFilterChange={changeFilter}
+          headingRef={headingRef}
+          jump={jump}
+        />
       </main>
-      {showDockedInvoice && snapshot.invoice.kind === 'issued' && amount && (
-        <div className="dock">
+      {snapshot.invoice.kind === 'issued' && amount && (
+        <div className="dock" data-visible={!isInvoiceOnScreen}>
           <p className="dock__sum">
             <span className="num">{formatRub(amount.kopecks)}</span>
             <span className="dock__caption">учебный счёт {amount.caption}</span>
